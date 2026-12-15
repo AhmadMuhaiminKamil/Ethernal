@@ -1,0 +1,39 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# environment
+.env
+.env.local
+.env.*.local
+
+# engine (Python)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+engine/.work/
+engine/.cache/
+
+# riwayat audit milik pengguna (subbab 3.2.6): tetap di komputer pengguna
+riwayat/
+
+# logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# tooling
+.claude/
+
+# editors
+.idea/
+.vscode/*
+!.vscode/extensions.json

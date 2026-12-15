@@ -1,0 +1,39 @@
+[project]
+name = "ethernal-engine"
+version = "0.1.0"
+description = "Mesin audit Ethernal: agen ReAct (DeepSeek V4.1 Flash) dan verifikasi dinamis dengan Foundry"
+readme = "README.md"
+requires-python = "==3.14.*"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+  "python-multipart>=0.0.18",
+  "httpx>=0.28",
+]
+
+[project.scripts]
+ethernal-engine = "ethernal_engine.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ethernal_engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = [".cache", ".work"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+# Panjang baris diatur `ruff format`; teks perintah LLM sengaja dibiarkan utuh.
+# B008: pola bawaan FastAPI (File(...), Form(...)).
+ignore = ["E501", "B008"]
