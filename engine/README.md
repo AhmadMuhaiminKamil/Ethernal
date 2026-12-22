@@ -1,14 +1,13 @@
 # Engine
 
-Mesin audit Python Ethernal. Mesin menjalankan lima tahap pada Gambar 3.2 laporan dan menyediakan
-endpoint pada [../docs/api-contract.md](../docs/api-contract.md) untuk website
-(`NEXT_PUBLIC_AUDIT_SERVICE=http`).
+Mesin audit Python Ethernal. Mesin menjalankan lima tahap audit dan menyediakan
+endpoint untuk website (`NEXT_PUBLIC_AUDIT_SERVICE=http`).
 
 | Tahap | Dikerjakan oleh | Modul |
 |---|---|---|
 | 1 Prapemrosesan proyek | program: buka arsip, pasang pustaka (npm, submodule git, forge-std), `forge build` | `workspace.py` |
-| 2 Pemeriksaan kode oleh agen | LLM, kerangka ReAct dengan alat `find_candidate_functions`, `read_code`, `search_code`, `submit_conclusion` | `agent.py`, `categories.py` |
-| 3 Pembuktian dugaan dengan PoC | LLM menulis PoC Foundry, program menjalankannya **satu kali** | `verification.py`, `foundry.py` |
+| 2 Pemeriksaan kode oleh agen | LLM, kerangka ReAct dengan alat `find_candidate_functions`, `read_code`, `search_code`, `submit_conclusion`; paling banyak 24 langkah per kategori. Program membuang dugaan yang tidak memenuhi kondisi kategori | `agent.py`, `categories.py`, `static_filter.py` |
+| 3 Pembuktian dugaan dengan PoC | LLM menulis PoC Foundry, program menjalankannya (PoC yang belum dapat dinilai ditulis ulang, paling banyak 3 percobaan). Temuan yang terbukti dinilai ulang oleh LLM | `verification.py`, `foundry.py` |
 | 4 Perbaikan kode | LLM menulis perbaikan, program menguji ulang dengan PoC yang sama, paling banyak 3 percobaan | `verification.py` |
 | 5 Penyusunan laporan | LLM menulis alasan, program menyusun Markdown dan menyimpan riwayat | `report.py`, `history.py` |
 
@@ -41,18 +40,37 @@ Audit satu folder dari terminal tanpa website (dipakai untuk evaluasi pada proye
 uv run ethernal-engine audit path/ke/proyek --nama token-uji
 ```
 
+## Konfigurasi
+
+Diatur pada `engine/.env`.
+
+| Variabel | Fungsi | Bawaan |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | Kunci API DeepSeek (wajib) | kosong |
+| `DEEPSEEK_MODEL` | Nama model API | `deepseek-flash` |
+| `DEEPSEEK_BASE_URL` | Alamat API | `https://api.deepseek.com` |
+| `DEEPSEEK_REASONING_EFFORT` | Tingkat penalaran | `high` |
+| `DEEPSEEK_THINKING_FALLBACK` | Ulang tanpa penalaran bila permintaan terputus karena penalaran lama | `true` |
+| `FORGE_BIN` | Perintah atau path lengkap `forge` | `forge` |
+| `ENGINE_HOST`, `ENGINE_PORT` | Alamat server mesin | `127.0.0.1`, `8000` |
+| `ETHERNAL_REVIEW_FINDINGS` | Penilaian ulang temuan yang lolos PoC | `true` |
+| `ETHERNAL_HISTORY_DIR` | Folder riwayat | `riwayat/` di folder Ethernal |
+| `ETHERNAL_WORK_DIR`, `ETHERNAL_CACHE_DIR` | Folder kerja dan folder forge-std | `engine/.work/`, `engine/.cache/` |
+
 ## Aturan hasil
 
 - Hasil eksekusi PoC dikelompokkan menjadi **terbukti** (seluruh assertion lolos), **tidak
   terbukti** (assertion gagal), dan **tidak dapat diverifikasi** (PoC tidak ditulis, gagal
   dikompilasi, atau berhenti karena kesalahan selain assertion). Setiap assertion PoC wajib
   memakai pesan berawalan `ETHERNAL_ASSERT:` agar kegagalan assertion dapat dibedakan dari revert.
-- Laporan hanya memuat dugaan terbukti. Perbaikan berstatus `fixed` hanya bila kode tetap dapat
+- Temuan yang terbukti dinilai ulang oleh LLM paling banyak dua kali. Satu penolakan membuat temuan
+  tidak dilaporkan. Penilaian yang gagal diminta dianggap menerima. Tahap ini dapat dimatikan dengan
+  `ETHERNAL_REVIEW_FINDINGS=false`.
+- Laporan hanya memuat dugaan yang terbukti dan diterima. Perbaikan berstatus `fixed` hanya bila kode tetap dapat
   dikompilasi dan PoC yang sama gagal.
 - Kode asli tidak diubah: PoC dan perbaikan dikerjakan pada salinan di `engine/.work/<id>/`.
 - Hanya PoC Ethernal (`test/ethernal/`) yang dikompilasi sebagai pengujian; pengujian dan skrip
   bawaan proyek tidak ikut.
-
 - Proyek non-Foundry (Brownie, Hardhat, arsip lepas) mendapat `foundry.toml` buatan mesin.
   Import yang tidak relatif (mis. `interfaces/IFoo.sol`) diselesaikan otomatis menjadi
   remapping. Berkas yang import-nya tidak ada di proyek dilewati dan dicatat di log. Proyek
@@ -69,6 +87,7 @@ Urutan membaca yang disarankan mengikuti jalannya satu audit:
 
 | Berkas | Isi, dalam bahasa sederhana |
 |---|---|
+| `activity.py` | Catatan aktivitas LLM (berpikir, bertindak, mengamati) yang tampil langsung di website dan tersimpan pada `log-proses.json`. |
 | `cli.py` | Pintu masuk perintah `serve` dan `audit`; memeriksa kesiapan (kunci API, forge, git). |
 | `api.py` | Alamat-alamat HTTP yang dipanggil website (unggah, status, unduh, riwayat). |
 | `pipeline.py` | Pengatur lima tahap: memanggil tahap 1 sampai 5 berurutan dan mencatat log. |
@@ -77,9 +96,10 @@ Urutan membaca yang disarankan mengikuti jalannya satu audit:
 | `solidity.py` | Membaca kode Solidity: daftar berkas proyek dan fungsi beserta nomor barisnya. |
 | `categories.py` | Sepuluh kategori GPTScan: penyaring kondisi 1, kondisi lanjutan, tujuan PoC. |
 | `agent.py` | Tahap 2: agen ReAct, alat-alatnya, dan pemeriksaan dugaan terhadap kondisi 1. |
+| `static_filter.py` | Tahap 2: memeriksa ulang kondisi setiap dugaan pada kode tanpa LLM sebelum PoC dibuat. |
 | `prompts.py` | Seluruh teks perintah yang dikirim ke LLM. |
 | `llm.py` | Klien DeepSeek: kirim pesan, baca jawaban streaming, coba ulang bila gagal. |
-| `verification.py` | Tahap 3 dan 4: minta PoC, jalankan, minta perbaikan, uji ulang (maks. 3 kali). |
+| `verification.py` | Tahap 3 dan 4: minta PoC, jalankan, nilai ulang temuan, minta perbaikan, uji ulang. |
 | `foundry.py` | Menjalankan `forge build` dan `forge test`, lalu mengelompokkan hasil PoC. |
 | `report.py` | Tahap 5: menyusun laporan Markdown dan nama berkas unduhan. |
 | `history.py` | Menyimpan, menampilkan, mengarsipkan, dan menghapus folder `riwayat/`. |
@@ -100,7 +120,7 @@ riwayat/2026-12-02_1432_token-erc20-uji/
 ```
 
 `log-proses.json` memuat jumlah dugaan per kelompok hasil PoC yang dibutuhkan pada evaluasi
-(subbab 3.2.7) dan tidak ikut dalam unduhan ZIP.
+dan tidak ikut dalam unduhan ZIP.
 
 ## Pengembangan
 
