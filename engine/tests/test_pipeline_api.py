@@ -9,6 +9,7 @@ from ethernal_engine.agent import NO_CANDIDATES
 from ethernal_engine.api import create_app
 from ethernal_engine.history import HistoryStore
 from ethernal_engine.pipeline import AuditJob, PipelineDeps, run_audit
+from ethernal_engine.static_filter import StaticFilter
 
 from .fakes import VULNERABLE_TOKEN, FakeClient, FakeForge, fake_forge_std, project_zip
 
@@ -58,7 +59,19 @@ def test_pipeline_proves_fixes_and_saves_history(tmp_path: Path) -> None:
     assert len(skipped) == 8 and all(a["langkah"] == 0 for a in skipped)
 
 
-def test_fix_skipped_when_earlier_fix_already_closes_it(tmp_path: Path) -> None:
+def test_static_filter_rejects_before_poc(tmp_path: Path) -> None:
+    # transferFrom pada Token tidak menghitung harga, jadi dugaan AMM dibuang tanpa meminta PoC.
+    client = FakeClient(categories=("Price Manipulation by AMM", "Unauthorized Transfer"))
+    job = AuditJob(id="a2", project_name="token-uji", audit_dir=tmp_path / "work" / "a2")
+    run_audit(job, ARCHIVE, make_deps(tmp_path, client=client))
+    assert [p["lolos"] for p in job.log["penyaringan"]] == [False, True]
+    assert client.calls.count("poc") == 1
+    [finding] = job.snapshot()["report"]["findings"]
+    assert finding["category"] == "Unauthorized Transfer"
+
+
+def test_fix_skipped_when_earlier_fix_already_closes_it(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(StaticFilter, "confirms", lambda *_: True)
     client = FakeClient(categories=("Price Manipulation by AMM", "Unauthorized Transfer"))
     deps = make_deps(tmp_path, client=client)
     job = AuditJob(id="a3", project_name="token-uji", audit_dir=tmp_path / "work" / "a3")

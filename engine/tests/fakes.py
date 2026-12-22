@@ -35,6 +35,7 @@ FIXED_SNIPPET = '        require(from == msg.sender, "not owner");\n' + VULNERAB
 
 POC_CODE = """pragma solidity ^0.8.20;
 import {Test} from "forge-std/Test.sol";
+import {Token} from "../../src/Token.sol";
 contract EthernalPoC1 is Test { function testExploit() public {} }"""
 
 

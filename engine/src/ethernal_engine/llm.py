@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -48,17 +48,23 @@ class DeepSeekClient:
     reasoning_effort: str = "high"
     # Batas diam antar-potongan stream (bukan batas total): penalaran panjang tetap diizinkan.
     timeout_s: float = 300.0
+    # Batas panjang jawaban termasuk penalaran. 99,9% jawaban pada pengujian di bawah 97 ribu token;
+    # tanpa batas, jawaban yang berulang tanpa henti berjalan sampai batas penyedia (393 ribu token).
+    max_tokens: int = 100_000
     max_retries: int = 4
     # Bila proxy memutus permintaan karena penalaran tersembunyi terlalu lama (tidak ada teks
     # dalam beberapa detik), permintaan yang sama diulang dengan penalaran dimatikan.
     thinking_fallback: bool = True
     usage: Usage = field(default_factory=Usage)
+    # Dipanggil dengan "" saat permintaan dimulai, lalu dengan setiap potongan teks yang tiba.
+    on_text: Callable[[str], None] | None = None
 
     def _body(self, messages: list[Message], tools: list[dict] | None, thinking: bool) -> dict:
         body: dict = {
             "model": self.model,
             "messages": messages,
             "stream": True,
+            "max_tokens": self.max_tokens,
             "stream_options": {"include_usage": True},
         }
         if thinking:
@@ -78,6 +84,8 @@ class DeepSeekClient:
         thinking = True
         last_error = ""
         for attempt in range(self.max_retries):
+            if self.on_text:
+                self.on_text("")
             body = self._body(messages, tools, thinking)
             try:
                 with httpx.stream(
@@ -104,7 +112,7 @@ class DeepSeekClient:
             payload = json.loads(response.read())
             self.usage.add(payload.get("usage"))
             return payload["choices"][0]["message"]
-        message, usage = collect_stream(response.iter_lines())
+        message, usage = collect_stream(response.iter_lines(), self.on_text)
         self.usage.add(usage)
         return message
 
@@ -123,7 +131,9 @@ def is_thinking_timeout(error: str) -> bool:
     return "attempt_timeout" in lowered or "tidak merespons" in lowered
 
 
-def collect_stream(lines: Iterable[str]) -> tuple[Message, dict | None]:
+def collect_stream(
+    lines: Iterable[str], on_text: Callable[[str], None] | None = None
+) -> tuple[Message, dict | None]:
     """Menyusun pesan assistant (isi, reasoning_content, tool_calls) dari potongan SSE."""
     content: list[str] = []
     reasoning: list[str] = []
@@ -146,6 +156,8 @@ def collect_stream(lines: Iterable[str]) -> tuple[Message, dict | None]:
             delta = choice.get("delta") or {}
             content.append(delta.get("content") or "")
             reasoning.append(delta.get("reasoning_content") or "")
+            if on_text and (text := reasoning[-1] or content[-1]):
+                on_text(text)
             for part in delta.get("tool_calls") or []:
                 call = calls.setdefault(
                     part.get("index", 0),

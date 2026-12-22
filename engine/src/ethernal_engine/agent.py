@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import prompts
+from .activity import Emit, describe_call, emit_thought, silent
 from .categories import Category, candidates
 from .llm import ChatClient
 from .solidity import ProjectIndex, normalize_path
@@ -245,10 +246,22 @@ def _parse_suspicions(
     return result, rejected
 
 
+def _conclusion_note(suspicions: list[Suspicion], rejected: list[str]) -> tuple[str, str]:
+    title = f"Suspicions recorded: {len(suspicions)}" if suspicions else "No suspicions"
+    lines = [f"{s.file}:{s.line} {s.function}\n{s.reason}" for s in suspicions]
+    lines += [f"Removed, not a candidate function: {item}" for item in rejected]
+    return title, "\n\n".join(lines)
+
+
 def investigate(
-    category: Category, index: ProjectIndex, client: ChatClient, max_steps: int
+    category: Category,
+    index: ProjectIndex,
+    client: ChatClient,
+    max_steps: int,
+    emit: Emit = silent,
 ) -> AgentResult:
     if not candidates(category, index.functions):
+        emit("system", "No candidate functions, LLM not called", "")
         return AgentResult([], 0, True, [NO_CANDIDATES])
     tools = AgentTools(index, category)
     messages: list[dict] = [
@@ -257,8 +270,12 @@ def investigate(
     ]
     trace: list[str] = []
     for step in range(1, max_steps + 1):
+        if step == max_steps:
+            # Tanpa kesimpulan, seluruh pemeriksaan kategori ini terbuang.
+            messages.append({"role": "user", "content": prompts.AGENT_LAST_STEP})
         reply = client.chat(messages, TOOLS)
         messages.append(reply)
+        emit_thought(emit, reply)
         calls = reply.get("tool_calls") or []
         if not calls:
             messages.append({"role": "user", "content": prompts.AGENT_NUDGE})
@@ -270,9 +287,16 @@ def investigate(
             except json.JSONDecodeError:
                 arguments = {}
             trace.append(f"{step}: {name}")
+            emit("act", describe_call(name, arguments), "")
             if name == "submit_conclusion":
                 suspicions, rejected = _parse_suspicions(arguments, index, category)
+                emit("observe", *_conclusion_note(suspicions, rejected))
                 return AgentResult(suspicions, step, True, trace, rejected)
             observation = tools.execute(name, arguments)
+            emit(
+                "observe",
+                f"Tool result received, lines: {len(observation.splitlines())}",
+                observation,
+            )
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": observation})
     return AgentResult([], max_steps, False, trace)

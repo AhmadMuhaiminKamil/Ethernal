@@ -11,6 +11,10 @@ ETHERNAL_ROOT = ENGINE_ROOT.parent
 
 # Batas dari rancangan (subbab 3.2.5): perbaikan paling banyak tiga kali percobaan.
 MAX_FIX_ATTEMPTS = 3
+# Penulisan PoC paling banyak tiga kali percobaan (subbab 3.2.4), hanya bila assertion belum sempat diperiksa.
+MAX_POC_ATTEMPTS = 3
+# Temuan yang lolos PoC dinilai ulang dua kali dan dilaporkan hanya bila keduanya menerima.
+REVIEW_COUNT = 2
 
 
 def load_dotenv(path: Path) -> None:
@@ -40,6 +44,8 @@ class Settings:
     port: int
     max_agent_steps: int = 24
     command_timeout_s: int = 900
+    # Pemeriksaan ulang temuan oleh LLM setelah PoC; tetap mati sampai hasilnya teruji.
+    review_findings: bool = True
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -57,4 +63,5 @@ class Settings:
             cache_dir=Path(env("ETHERNAL_CACHE_DIR", str(ENGINE_ROOT / ".cache"))),
             host=env("ENGINE_HOST", "127.0.0.1"),
             port=int(env("ENGINE_PORT", "8000")),
+            review_findings=env("ETHERNAL_REVIEW_FINDINGS", "true").lower() != "false",
         )

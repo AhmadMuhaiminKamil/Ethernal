@@ -1,9 +1,11 @@
-"""Bentuk data yang dikirim ke website (docs/api-contract.md). Kunci JSON memakai camelCase."""
+"""Bentuk data yang dikirim ke website. Kunci JSON memakai camelCase."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Literal
+
+from .activity import ActivityKind
 
 StageStatus = Literal["waiting", "running", "done", "failed"]
 Outcome = Literal["running", "completed", "compile-failed"]
@@ -43,6 +45,26 @@ class Finding:
         }
 
 
+@dataclass(frozen=True)
+class Activity:
+    """Satu langkah yang tampil pada daftar aktivitas website."""
+
+    id: int
+    stage: int
+    kind: ActivityKind
+    title: str
+    detail: str
+
+    def to_json(self) -> dict:
+        return {
+            "id": self.id,
+            "stage": self.stage,
+            "kind": self.kind,
+            "title": self.title,
+            "detail": self.detail or None,
+        }
+
+
 @dataclass
 class Progress:
     """Keadaan audit yang dapat berubah; potretnya dikirim lewat GET /audits/{id}."""
@@ -55,6 +77,8 @@ class Progress:
     outcome: Outcome = "running"
     compile_error: str | None = None
     findings: list[Finding] | None = None
+    activities: list[Activity] = field(default_factory=list)
+    live_thought: str | None = None  # None bila tidak ada permintaan LLM yang sedang berjalan
 
     def percent(self) -> int:
         total = 0.0
@@ -80,4 +104,6 @@ class Progress:
             "outcome": self.outcome,
             "compileError": self.compile_error,
             "report": report,
+            "activities": [activity.to_json() for activity in self.activities],
+            "liveThought": self.live_thought if self.outcome == "running" else None,
         }

@@ -1,4 +1,4 @@
-"""Server HTTP mesin audit sesuai docs/api-contract.md."""
+"""Server HTTP mesin audit yang dipanggil website."""
 
 from __future__ import annotations
 

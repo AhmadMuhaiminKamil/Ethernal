@@ -6,7 +6,7 @@ import json
 import os
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
@@ -62,6 +62,7 @@ class BuildOutcome:
 class PocRun:
     result: PocResult
     detail: str
+    trace: str = ""  # jejak eksekusi, hanya untuk PoC yang berhenti sebelum assertion
 
     @property
     def group(self) -> PocGroup:
@@ -72,6 +73,29 @@ def tail(text: str, limit: int = 4000) -> str:
     return text if len(text) <= limit else "...\n" + text[-limit:]
 
 
+def failure_trace(text: str, limit: int = 3000) -> str:
+    """Bagian akhir jejak eksekusi sampai kegagalan, tanpa ringkasan Foundry di bawahnya."""
+    start = text.find("Traces:")
+    if start == -1:
+        return ""
+    ends = [text.find(mark, start) for mark in ("Backtrace:", "Suite result:")]
+    end = min((e for e in ends if e != -1), default=None)
+    # Data heksadesimal panjang (bytecode, calldata) mendesak keluar baris yang menjelaskan kegagalan.
+    trace = re.sub(r"(?:0x)?[0-9a-fA-F]{80,}", "<data>", text[start:end])
+    return tail(trace.strip(), limit)
+
+
+def compile_errors(text: str, limit: int = 4000) -> str:
+    """Galat kompilasi saja, tanpa peringatan dan tanpa daftar versi forge-std yang panjang."""
+    blocks = [b for b in re.split(r"\n\s*\n", text) if re.search(r"^Error|Error:", b, re.M)]
+    blocks = [b for b in blocks if not b.lstrip().startswith(("Warning", "warning"))]
+    lines = [
+        x for x in "\n\n".join(blocks).splitlines() if not x.strip().startswith("lib/forge-std")
+    ]
+    found = "\n".join(lines).strip()
+    return found[:limit] if found else tail(text, limit)
+
+
 def _foundry_env() -> dict[str, str]:
     env = dict(os.environ)
     # Hanya PoC Ethernal yang dikompilasi sebagai pengujian; pengujian dan skrip bawaan proyek
@@ -80,6 +104,9 @@ def _foundry_env() -> dict[str, str]:
     env["FOUNDRY_SCRIPT"] = ".ethernal-no-script"
     # Lint bawaan `forge build` hanya menambah peringatan gaya pada log, bukan galat kompilasi.
     env["FOUNDRY_LINT_LINT_ON_BUILD"] = "false"
+    # Bila aktif, Foundry mengganti `new Kontrak()` dengan pencarian artefak sehingga PoC yang benar
+    # dapat gagal karena nama artefak ganda, library yang belum tertaut, atau DeployHelper rusak.
+    env["FOUNDRY_DYNAMIC_TEST_LINKING"] = "false"
     env.setdefault("NO_COLOR", "1")
     return env
 
@@ -148,15 +175,19 @@ class Forge:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(code, encoding="utf-8")
         try:
-            output = self.run(
-                ["test", "--match-path", f"{POC_DIR}/{name}.t.sol", "--json"], project
-            )
+            match = ["test", "--match-path", f"{POC_DIR}/{name}.t.sol"]
+            output = self.run([*match, "--json"], project)
+            payload = _extract_json(output.stdout)
+            if payload is not None:
+                run = classify_test_json(payload)
+                if run.result is PocResult.REVERTED:
+                    # Pesan seperti "EvmError: Revert" tidak menunjukkan panggilan yang gagal.
+                    trace = self.run([*match, "-vvvv"], project).text
+                    run = replace(run, trace=failure_trace(trace))
+                return run
         finally:
             path.unlink(missing_ok=True)
-        payload = _extract_json(output.stdout)
-        if payload is None:
-            text = output.text
-            if "compil" in text.lower() or "error" in text.lower():
-                return PocRun(PocResult.COMPILE_ERROR, tail(text))
-            return PocRun(PocResult.ERROR, tail(text))
-        return classify_test_json(payload)
+        text = output.text
+        if "compil" in text.lower() or "error" in text.lower():
+            return PocRun(PocResult.COMPILE_ERROR, compile_errors(text))
+        return PocRun(PocResult.ERROR, tail(text))

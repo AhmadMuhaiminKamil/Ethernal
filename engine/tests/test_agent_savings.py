@@ -4,6 +4,7 @@ import io
 import zipfile
 from pathlib import Path
 
+from ethernal_engine import prompts
 from ethernal_engine.agent import NO_CANDIDATES, AgentTools, investigate
 from ethernal_engine.categories import CATEGORIES
 from ethernal_engine.cli import zip_folder
@@ -83,3 +84,15 @@ def test_poc_import_check_follows_forge_std_range() -> None:
     assert not poc_can_import("pragma solidity ^0.5.16;")
     assert not poc_can_import("pragma solidity 0.4.24;")
     assert not poc_can_import("pragma solidity >=0.6.0 <0.6.2;")
+
+
+def test_last_step_asks_for_conclusion(tmp_path: Path) -> None:
+    seen: list[str] = []
+
+    class Wanderer(FakeClient):
+        def chat(self, messages: list[dict], tools: list[dict] | None = None) -> dict:
+            seen.append(messages[-1]["content"])
+            return {"role": "assistant", "content": "masih berpikir"}
+
+    investigate(category("Unauthorized Transfer"), token_index(tmp_path), Wanderer(), 3)
+    assert [text == prompts.AGENT_LAST_STEP for text in seen] == [False, False, True]

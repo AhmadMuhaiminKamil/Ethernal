@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from ethernal_engine import prompts
-from ethernal_engine.llm import LlmError, LlmStreamError, collect_stream
+from ethernal_engine.llm import DeepSeekClient, LlmError, LlmStreamError, collect_stream
 from ethernal_engine.pipeline import AuditJob, run_audit
 
 from .fakes import FakeClient
@@ -159,3 +159,8 @@ def test_fallback_can_be_disabled(monkeypatch) -> None:
         client.chat([{"role": "user", "content": "x"}])
     assert all("reasoning_effort" in body for body in fake.bodies)
     assert client.usage.fallbacks == 0
+
+
+def test_answer_length_is_capped() -> None:
+    body = DeepSeekClient(api_key="k")._body([{"role": "user", "content": "x"}], None, True)
+    assert body["max_tokens"] == 100_000

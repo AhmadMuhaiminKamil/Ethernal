@@ -9,11 +9,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import prompts
+from .activity import Emit, emit_thought, silent
 from .agent import Suspicion
-from .config import MAX_FIX_ATTEMPTS
+from .config import MAX_FIX_ATTEMPTS, MAX_POC_ATTEMPTS
 from .foundry import Forge, PocGroup, PocResult, PocRun
 from .llm import ChatClient, code_block
 from .solidity import ProjectIndex, normalize_path
+from .static_filter import poc_uses_project
 from .workspace import Workspace, pinned_solc
 
 MAX_CONTEXT_CHARS = 120_000
@@ -60,6 +62,10 @@ def poc_can_import(source: str) -> bool:
 
 # PoC yang gagal (assertion tidak terpenuhi atau transaksi dibatalkan) berarti celah tertutup.
 _POC_BLOCKED = {PocResult.ASSERTION_FAILED, PocResult.REVERTED}
+# PoC yang berhenti sebelum assertion diperiksa; hanya kelompok ini yang boleh ditulis ulang.
+# Begitu assertion diperiksa (lolos maupun tidak), hasilnya final.
+_POC_UNCHECKED = {PocResult.COMPILE_ERROR, PocResult.ERROR, PocResult.REVERTED}
+MAX_REVIEW_CHARS = 45_000
 
 
 def describe(suspicion: Suspicion) -> str:
@@ -88,12 +94,14 @@ def related_files(index: ProjectIndex, start: str, graph: dict[str, list[str]]) 
     return ordered
 
 
-def source_context(index: ProjectIndex, start: str, graph: dict[str, list[str]]) -> str:
+def source_context(
+    index: ProjectIndex, start: str, graph: dict[str, list[str]], limit: int = MAX_CONTEXT_CHARS
+) -> str:
     chunks: list[str] = []
     size = 0
     for file in related_files(index, start, graph):
         chunk = f"// ==== {file} ====\n{index.sources[file]}\n"
-        if size + len(chunk) > MAX_CONTEXT_CHARS and chunks:
+        if size + len(chunk) > limit and chunks:
             chunks.append(f"// ==== {file} (dipotong karena terlalu panjang) ====\n")
             continue
         chunks.append(chunk)
@@ -133,8 +141,9 @@ def project_info(ws: Workspace, suspicion: Suspicion, index: ProjectIndex) -> st
     return "\n".join(lines)
 
 
-def ask(client: ChatClient, system: str, user: str) -> str:
+def ask(client: ChatClient, system: str, user: str, emit: Emit = silent) -> str:
     reply = client.chat([{"role": "system", "content": system}, {"role": "user", "content": user}])
+    emit_thought(emit, reply)
     return str(reply.get("content") or "")
 
 
@@ -143,30 +152,108 @@ class ProofResult:
     suspicion: Suspicion
     poc_code: str | None
     run: PocRun
+    attempts: int = 1
+
+    @property
+    def uses_project(self) -> bool:
+        return self.poc_code is not None and poc_uses_project(self.poc_code)
+
+    @property
+    def group(self) -> PocGroup:
+        """PoC yang seluruh kontraknya tiruan tidak membuktikan apa pun tentang kode proyek."""
+        if self.poc_code is None:
+            return PocGroup.UNVERIFIABLE
+        if self.run.group is PocGroup.PROVEN and not self.uses_project:
+            return PocGroup.UNVERIFIABLE
+        return self.run.group
 
     @property
     def proven(self) -> bool:
-        return self.poc_code is not None and self.run.group is PocGroup.PROVEN
+        return self.group is PocGroup.PROVEN
 
 
 def prove(
-    suspicion: Suspicion, number: int, ws: Workspace, forge: Forge, client: ChatClient
+    suspicion: Suspicion,
+    number: int,
+    ws: Workspace,
+    forge: Forge,
+    client: ChatClient,
+    emit: Emit = silent,
 ) -> ProofResult:
+    """Menulis PoC dan menjalankannya, paling banyak tiga kali percobaan.
+
+    PoC ditulis ulang hanya bila assertion belum sempat diperiksa: gagal dikompilasi, berhenti di
+    tengah, atau seluruh kontraknya tiruan. Begitu assertion diperiksa, hasilnya menjadi penentu.
+    """
     index = ProjectIndex.build(ws.root, ws.skipped)
     name = f"EthernalPoC{number}"
-    user = prompts.poc_task(
-        suspicion.category,
-        describe(suspicion),
-        name,
-        source_context(index, suspicion.file, ws.imports.graph),
-        project_info(ws, suspicion, index),
-    )
-    code = code_block(ask(client, prompts.POC_SYSTEM, user), "solidity")
-    if not code:
-        return ProofResult(
-            suspicion, None, PocRun(PocResult.ERROR, "LLM tidak menghasilkan kode PoC.")
+    sources = source_context(index, suspicion.file, ws.imports.graph)
+    info = project_info(ws, suspicion, index)
+    code: str | None = None
+    error: str | None = None
+    run = PocRun(PocResult.ERROR, "LLM tidak menghasilkan kode PoC.")
+    for attempt in range(1, MAX_POC_ATTEMPTS + 1):
+        user = prompts.poc_task(
+            suspicion.category, describe(suspicion), name, sources, info, code, error
         )
-    return ProofResult(suspicion, code, forge.run_poc(ws.root, name, code))
+        written = code_block(ask(client, prompts.POC_SYSTEM, user, emit), "solidity")
+        if written:
+            code = written
+            emit("act", f"Write PoC code, attempt {attempt} of {MAX_POC_ATTEMPTS}", code)
+            if not poc_uses_project(code):
+                run = PocRun(PocResult.ERROR, prompts.POC_ONLY_MOCKS)
+                emit("observe", "PoC contains only mock contracts", run.detail)
+                error = run.detail
+                continue
+            run = forge.run_poc(ws.root, name, code)
+            if run.result not in _POC_UNCHECKED:
+                break
+            emit("observe", "PoC could not run", run.detail)
+            error = run.detail
+            if run.result is PocResult.REVERTED:
+                error = prompts.poc_reverted(run.detail, run.trace)
+            elif run.result is PocResult.COMPILE_ERROR:
+                error = prompts.poc_compile_failed(run.detail)
+        else:
+            error = error or "Jawaban tidak memuat blok kode ```solidity."
+            emit("observe", "The LLM answer contains no PoC code", "")
+    return ProofResult(suspicion, code, run, attempt)
+
+
+@dataclass
+class ReviewResult:
+    accepted: bool
+    reason: str
+    answers: dict = field(default_factory=dict)
+
+
+def review(
+    proof: ProofResult, ws: Workspace, client: ChatClient, emit: Emit = silent
+) -> ReviewResult:
+    """Menilai ulang temuan yang PoC-nya lolos, terpisah dari percakapan yang menyusunnya.
+
+    Temuan dibuang hanya bila pemeriksa menyebut alasan konkret; jawaban yang tidak dapat dibaca
+    berarti temuan dipertahankan.
+    """
+    assert proof.poc_code is not None
+    index = ProjectIndex.build(ws.root, ws.skipped)
+    s = proof.suspicion
+    sources = source_context(index, s.file, ws.imports.graph, MAX_REVIEW_CHARS)
+    user = prompts.review_task(
+        s.category, f"{s.file}:{s.line}", s.function, proof.poc_code, sources
+    )
+    return parse_review(ask(client, prompts.REVIEW_SYSTEM, user, emit))
+
+
+def parse_review(text: str) -> ReviewResult:
+    try:
+        data = json.loads(code_block(text, "json") or text)
+    except json.JSONDecodeError:
+        return ReviewResult(True, "")
+    if not isinstance(data, dict):
+        return ReviewResult(True, "")
+    accepted = str(data.get("keputusan", "")).strip().lower() != "tolak"
+    return ReviewResult(accepted, str(data.get("alasan") or "").strip(), data)
 
 
 @dataclass
@@ -237,6 +324,7 @@ def fix(
     forge: Forge,
     client: ChatClient,
     earlier_fixes: list[int] | None = None,
+    emit: Emit = silent,
 ) -> FixResult:
     """Paling banyak tiga percobaan; berhasil bila kode tetap dapat dikompilasi dan PoC gagal."""
     assert proof.poc_code is not None
@@ -246,6 +334,7 @@ def fix(
         current = forge.run_poc(ws.root, poc_name, proof.poc_code)
         if current.result in _POC_BLOCKED:
             refs = ", ".join(f"#{n}" for n in earlier_fixes)
+            emit("system", f"Already closed by the fix for finding {refs}", "")
             return FixResult(
                 True,
                 0,
@@ -264,7 +353,7 @@ def fix(
             source_context(index, proof.suspicion.file, ws.imports.graph),
             feedback,
         )
-        edits = parse_edits(ask(client, prompts.FIX_SYSTEM, user))
+        edits = parse_edits(ask(client, prompts.FIX_SYSTEM, user, emit))
         originals, error = (
             apply_edits(ws.root, edits, set(index.sources))
             if edits
@@ -273,17 +362,21 @@ def fix(
         if error:
             feedback = error
             log.append(f"percobaan {attempt}: {error}")
+            emit("observe", "The code change from the LLM could not be applied", error)
             continue
         last_patch = unified_diff(ws.root, originals)
+        emit("act", f"Fix the code, attempt {attempt} of {MAX_FIX_ATTEMPTS}", last_patch)
         build = forge.build(ws.root)
         if not build.ok:
             restore(ws.root, originals)
             feedback = f"Kode hasil perbaikan gagal dikompilasi:\n{build.message}"
             log.append(f"percobaan {attempt}: gagal kompilasi")
+            emit("observe", "The fixed code failed to compile", build.message)
             continue
         rerun = forge.run_poc(ws.root, poc_name, proof.poc_code)
         if rerun.result in _POC_BLOCKED:
             log.append(f"percobaan {attempt}: berhasil, PoC gagal ({rerun.result})")
+            emit("system", "Fix successful: the same PoC no longer succeeds", rerun.detail)
             return FixResult(True, attempt, last_patch, log)
         restore(ws.root, originals)
         feedback = (
@@ -292,4 +385,5 @@ def fix(
             else f"PoC tidak dapat dikompilasi atau dijalankan pada kode yang diperbaiki:\n{rerun.detail}"
         )
         log.append(f"percobaan {attempt}: belum berhasil ({rerun.result})")
+        emit("observe", "Fix not successful yet", feedback)
     return FixResult(False, MAX_FIX_ATTEMPTS, last_patch, log)

@@ -49,6 +49,7 @@ def make_deps(settings: Settings) -> PipelineDeps:
         cache_dir=settings.cache_dir,
         max_agent_steps=settings.max_agent_steps,
         usage=client.usage,
+        review_findings=settings.review_findings,
     )
 
 
