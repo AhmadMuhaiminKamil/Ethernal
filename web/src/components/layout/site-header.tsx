@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { siteConfig } from '@/config/site'
 import { content } from '@/content/id'
+import { ThemeToggle } from '@/features/theme/theme-toggle'
 import { cn } from '@/lib/cn'
 
 export type ActivePage = 'audit' | 'history'
@@ -63,6 +64,7 @@ export function SiteHeader({ activePage }: SiteHeaderProps) {
             {content.header.repository}
             <ArrowUpRight className="size-3.5" aria-hidden />
           </a>
+          <ThemeToggle />
         </nav>
       </div>
     </header>

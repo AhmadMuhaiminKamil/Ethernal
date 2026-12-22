@@ -1,6 +1,6 @@
 /**
  * Membuat galat dari jawaban HTTP yang gagal. Mesin audit dan route proxy mengirim
- * `{ message }` (docs/api-contract.md); pesan itu dipakai apa adanya agar pengguna tahu
+ * `{ message }`; pesan itu dipakai apa adanya agar pengguna tahu
  * penyebabnya. Bila tidak ada, dipakai pesan cadangan beserta kode status.
  */
 export async function responseError(response: Response, fallback: string): Promise<Error> {

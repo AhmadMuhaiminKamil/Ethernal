@@ -30,9 +30,6 @@ riwayat/
 .DS_Store
 Thumbs.db
 
-# tooling
-.claude/
-
 # editors
 .idea/
 .vscode/*

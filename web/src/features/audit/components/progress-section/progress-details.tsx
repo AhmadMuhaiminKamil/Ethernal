@@ -6,7 +6,7 @@ interface ProgressDetailsProps {
   snapshot: AuditSnapshot
 }
 
-/** Kemajuan keseluruhan dan daftar lima tahap. */
+/** Kemajuan keseluruhan dan daftar lima tahap beserta aktivitasnya. */
 export function ProgressDetails({ snapshot }: ProgressDetailsProps) {
   return (
     <>

@@ -1,5 +1,6 @@
 import { CATEGORY_COUNT } from '../constants/categories'
 import { STAGE_COUNT } from '../constants/stages'
+import { SAMPLE_ACTIVITIES } from '../fixtures/sample-activities'
 import { SAMPLE_COMPILE_ERROR } from '../fixtures/sample-compile-error'
 import { EMPTY_REPORT, SAMPLE_REPORT } from '../fixtures/sample-report'
 import { createSnapshot } from '../snapshot'
@@ -47,6 +48,7 @@ function buildCategorySteps(): TimelineStep[] {
         statuses: statusesFor(2),
         runningFraction: index / CATEGORY_COUNT,
         categoryProgress: { current, total: CATEGORY_COUNT },
+        activities: SAMPLE_ACTIVITIES.slice(0, current + 2),
       }),
     }
   })
@@ -57,11 +59,18 @@ function buildLaterStageSteps(): TimelineStep[] {
   return [3, 4, 5].flatMap((stage, index) => [
     {
       delayMs: index === 0 ? CATEGORY_MS : STAGE_STEP_MS,
-      snapshot: createSnapshot({ statuses: statusesFor(stage) }),
+      snapshot: createSnapshot({
+        statuses: statusesFor(stage),
+        activities: SAMPLE_ACTIVITIES,
+      }),
     },
     {
       delayMs: STAGE_STEP_MS,
-      snapshot: createSnapshot({ statuses: statusesFor(stage), runningFraction: 0.5 }),
+      snapshot: createSnapshot({
+        statuses: statusesFor(stage),
+        runningFraction: 0.5,
+        activities: SAMPLE_ACTIVITIES,
+      }),
     },
   ])
 }
@@ -72,6 +81,7 @@ function buildCompletion(outcome: MockOutcome): TimelineStep {
     snapshot: createSnapshot({
       statuses: Array.from({ length: STAGE_COUNT }, (): StageStatus => 'done'),
       outcome: 'completed',
+      activities: SAMPLE_ACTIVITIES,
       report: outcome === 'completed' ? SAMPLE_REPORT : EMPTY_REPORT,
     }),
   }

@@ -56,6 +56,21 @@ export interface CategoryProgress {
   total: number
 }
 
+/** Istilah ReAct pada laporan: berpikir, bertindak, mengamati; `system` untuk keputusan program. */
+export type StepKind = 'think' | 'act' | 'observe' | 'system'
+
+/** `group` membuka kelompok baru pada satu tahap: satu kategori, satu dugaan, atau satu temuan. */
+export type ActivityKind = StepKind | 'group'
+
+/** Satu langkah yang dipikirkan atau dilakukan selama audit. */
+export interface Activity {
+  id: number
+  stage: StageId
+  kind: ActivityKind
+  title: string
+  detail: string | null
+}
+
 /** Potret keadaan audit pada satu waktu, dikirim layanan audit ke antarmuka. */
 export interface AuditSnapshot {
   stages: StageState[]
@@ -64,6 +79,10 @@ export interface AuditSnapshot {
   outcome: AuditOutcome
   compileError: string | null
   report: AuditReport | null
+  /** Kosong bila mesin versi lama belum mengirim aktivitas. */
+  activities?: Activity[]
+  /** Teks yang sedang ditulis LLM; `null` bila tidak ada permintaan yang berjalan. */
+  liveThought?: string | null
 }
 
 export interface DownloadFile {

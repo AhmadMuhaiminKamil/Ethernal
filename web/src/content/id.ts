@@ -11,6 +11,7 @@ export const content = {
 
   header: {
     repository: 'Repositori',
+    switchTheme: { light: 'Ganti ke tema terang', dark: 'Ganti ke tema gelap' },
     navLabel: 'Navigasi utama',
     nav: {
       audit: 'Audit',
@@ -105,6 +106,21 @@ export const content = {
       failed: 'Gagal',
     },
     announcement: (stageName: string, status: string) => `${stageName}: ${status}`,
+    // Berbahasa Inggris agar seragam dengan penalaran asli LLM yang ditampilkan di dalamnya.
+    activity: {
+      label: (stage: string) => `LLM activity, ${stage}`,
+      running: 'Running',
+      kinds: {
+        think: 'Think',
+        act: 'Act',
+        observe: 'Observe',
+        system: 'System',
+      },
+      waiting: 'Waiting for the LLM',
+      writing: 'The LLM is writing',
+      showDetail: 'Show details',
+      hideDetail: 'Hide details',
+    },
     compileError: {
       title: 'Proyek gagal dikompilasi',
       description:

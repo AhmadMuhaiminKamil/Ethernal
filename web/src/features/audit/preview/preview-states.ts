@@ -1,3 +1,4 @@
+import { SAMPLE_ACTIVITIES } from '../fixtures/sample-activities'
 import { SAMPLE_COMPILE_ERROR } from '../fixtures/sample-compile-error'
 import { SAMPLE_PROJECT } from '../fixtures/sample-project'
 import { EMPTY_REPORT, SAMPLE_REPORT } from '../fixtures/sample-report'
@@ -38,6 +39,8 @@ export const PREVIEW_STATES: Record<PreviewStateName, AuditState> = {
       statuses: ['done', 'running', 'waiting', 'waiting', 'waiting'],
       runningFraction: 0.3,
       categoryProgress: { current: 4, total: 10 },
+      activities: SAMPLE_ACTIVITIES,
+      liveThought: 'deposit uses getPrice to decide how many tokens to mint',
     }),
   },
   selesai: completedState(SAMPLE_REPORT),

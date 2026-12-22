@@ -1,5 +1,6 @@
 import { AUDIT_STAGES } from './constants/stages'
 import type {
+  Activity,
   AuditOutcome,
   AuditReport,
   AuditSnapshot,
@@ -37,6 +38,8 @@ interface SnapshotOptions {
   outcome?: AuditOutcome
   compileError?: string | null
   report?: AuditReport | null
+  activities?: Activity[]
+  liveThought?: string | null
 }
 
 export function createSnapshot({
@@ -46,6 +49,8 @@ export function createSnapshot({
   outcome = 'running',
   compileError = null,
   report = null,
+  activities = [],
+  liveThought = null,
 }: SnapshotOptions): AuditSnapshot {
   const stages = createStageStates(statuses)
   return {
@@ -55,6 +60,8 @@ export function createSnapshot({
     outcome,
     compileError,
     report,
+    activities,
+    liveThought,
   }
 }
 
