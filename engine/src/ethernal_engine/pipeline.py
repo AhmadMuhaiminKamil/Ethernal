@@ -205,7 +205,7 @@ def _stage_prove(
 
 def _accepted(job: AuditJob, ws: Workspace, deps: PipelineDeps, proof: ProofResult) -> bool:
     """Pemeriksaan ulang oleh LLM; temuan dilaporkan hanya bila semua penilaian menerimanya."""
-    s = proof.suspicion
+    s, verdict = proof.suspicion, ReviewResult(True, "")
     for number in range(1, REVIEW_COUNT + 1):
         try:
             verdict = review(proof, ws, deps.client, job.emit)
@@ -337,7 +337,7 @@ def run_audit(job: AuditJob, archive: bytes, deps: PipelineDeps) -> None:
     try:
         job.set_stage(1, "running")
         if hasattr(deps.client, "on_text"):
-            deps.client.on_text = job.stream
+            deps.client.on_text = job.stream  # type: ignore[attr-defined]
         job.emit("system", "Prepare the project, install libraries, and run the initial build")
         ws, build, install_log = prepare(archive, job.audit_dir, deps.forge, deps.cache_dir)
         job.log["prapemrosesan"] = install_log + [build.message[-2000:]]

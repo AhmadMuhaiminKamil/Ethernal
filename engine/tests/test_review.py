@@ -55,7 +55,7 @@ def test_second_review_can_still_reject(tmp_path: Path) -> None:
 def test_finding_is_reported_when_both_reviews_accept(tmp_path: Path) -> None:
     client = Reviewer("terima", "terima")
     job = audit(tmp_path, client, True)
-    assert len(job.progress.findings) == 1 and client.calls.count("review") == 2
+    assert len(job.progress.findings or []) == 1 and client.calls.count("review") == 2
     assert "explain" in client.calls
 
 
@@ -67,7 +67,7 @@ def test_review_is_on_by_default(monkeypatch) -> None:
 def test_review_can_be_turned_off(tmp_path: Path) -> None:
     client = Reviewer("tolak")
     job = audit(tmp_path, client, False)
-    assert len(job.progress.findings) == 1 and "review" not in client.calls
+    assert len(job.progress.findings or []) == 1 and "review" not in client.calls
 
 
 def test_unreadable_review_keeps_the_finding() -> None:

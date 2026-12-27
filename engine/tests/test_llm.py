@@ -108,7 +108,7 @@ class FakeStream:
         self.bodies: list[dict] = []
 
     def __call__(self, method, url, json=None, **kwargs):
-        self.bodies.append(json)
+        self.bodies.append(json or {})
         lines = self.scripts[len(self.bodies) - 1]
 
         class Response:

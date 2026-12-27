@@ -191,7 +191,7 @@ def prove(
     info = project_info(ws, suspicion, index)
     code: str | None = None
     error: str | None = None
-    run = PocRun(PocResult.ERROR, "LLM tidak menghasilkan kode PoC.")
+    attempt, run = 0, PocRun(PocResult.ERROR, "LLM tidak menghasilkan kode PoC.")
     for attempt in range(1, MAX_POC_ATTEMPTS + 1):
         user = prompts.poc_task(
             suspicion.category, describe(suspicion), name, sources, info, code, error

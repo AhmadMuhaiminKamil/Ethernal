@@ -30,7 +30,8 @@ def make_deps(
 
 
 def test_pipeline_proves_fixes_and_saves_history(tmp_path: Path) -> None:
-    deps = make_deps(tmp_path)
+    client = FakeClient()
+    deps = make_deps(tmp_path, client)
     job = AuditJob(id="a1", project_name="token-uji", audit_dir=tmp_path / "work" / "a1")
     run_audit(job, ARCHIVE, deps)
 
@@ -46,6 +47,7 @@ def test_pipeline_proves_fixes_and_saves_history(tmp_path: Path) -> None:
     assert "+        require(from == msg.sender" in finding["patch"]
     assert finding["reason"].startswith("Fungsi `transferFrom`")
 
+    assert job.fixed_code_dir is not None
     fixed = (job.fixed_code_dir / "src" / "Token.sol").read_text(encoding="utf-8")
     assert "require(from == msg.sender" in fixed
     assert not (job.fixed_code_dir / "lib").exists()  # lib/ hanya berisi forge-std buatan mesin
@@ -54,7 +56,7 @@ def test_pipeline_proves_fixes_and_saves_history(tmp_path: Path) -> None:
     assert entries[0]["foundCount"] == 1 and entries[0]["fixedCount"] == 1
     # Hanya 2 kategori yang punya kandidat (Price Manipulation by AMM, Unauthorized Transfer),
     # masing-masing 2 putaran; 8 kategori lain dilewati tanpa memanggil LLM.
-    assert deps.client.calls.count("agent") == 4
+    assert client.calls.count("agent") == 4
     skipped = [a for a in job.log["agen"] if a["alat"] == [NO_CANDIDATES]]
     assert len(skipped) == 8 and all(a["langkah"] == 0 for a in skipped)
 

@@ -9,7 +9,7 @@ import pytest
 from ethernal_engine.foundry import PocGroup, PocResult, classify_test_json
 from ethernal_engine.history import HistoryNotFound, HistoryStore
 from ethernal_engine.report import build_report_markdown
-from ethernal_engine.schemas import Finding, Progress
+from ethernal_engine.schemas import Finding, FixStatus, Progress
 from ethernal_engine.workspace import UploadError, extract_project
 
 from .fakes import project_zip
@@ -65,7 +65,7 @@ def test_extract_strips_root_and_rejects_bad_archives(tmp_path: Path) -> None:
         extract_project(b"not a zip", tmp_path / "bad")
 
 
-def finding(status: str = "fixed") -> Finding:
+def finding(status: FixStatus = "fixed") -> Finding:
     return Finding(
         1, "Unauthorized Transfer", "src/Token.sol", 9, "Alasan.", status, "contract P {}", "-a\n+b"
     )
