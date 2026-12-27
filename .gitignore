@@ -23,7 +23,7 @@ engine/.work/
 engine/.cache/
 
 # riwayat audit milik pengguna (subbab 3.2.6): tetap di komputer pengguna
-riwayat/
+/riwayat/
 
 # logs and OS files
 *.log
