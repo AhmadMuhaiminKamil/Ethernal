@@ -60,6 +60,8 @@
   html {
     color-scheme: dark;
     scroll-padding-top: 5rem;
+    /* Tempat scrollbar selalu disediakan agar isi halaman tidak bergeser saat scrollbar muncul. */
+    scrollbar-gutter: stable;
   }
 
   html[data-theme='light'] {

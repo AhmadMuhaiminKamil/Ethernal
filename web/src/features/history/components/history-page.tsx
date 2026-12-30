@@ -22,9 +22,10 @@ export function HistoryPage({ preview }: HistoryPageProps) {
     useHistory(service)
 
   return (
-    <div data-frozen={preview.freeze ? 'true' : undefined}>
+    // Kaki halaman selalu di dasar layar, sehingga tidak melompat saat daftar selesai dimuat.
+    <div className="flex min-h-svh flex-col" data-frozen={preview.freeze ? 'true' : undefined}>
       <SiteHeader activePage="history" />
-      <main className="mx-auto w-full max-w-[1120px] px-6">
+      <main className="mx-auto w-full max-w-[1120px] flex-1 px-6">
         <section aria-labelledby="history-heading" className="pt-14 pb-10">
           <p className="text-fg-muted font-mono text-xs">{history.eyebrow}</p>
           <h1
